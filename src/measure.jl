@@ -26,7 +26,7 @@ function expect_local_density(psi::MPS, Nx::Int, Ny::Int)
         val = inner(psi[i], apply(o1, psi[i]))
         n_dn[i] = val
 
-        o1 = op("NupNdn", site_inds[i])
+        o1 = op("Nupdn", site_inds[i])
         val = inner(psi[i], apply(o1, psi[i]))
         occ[i] = val
     end

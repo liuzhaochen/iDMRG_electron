@@ -127,14 +127,16 @@ function dmrg_run(para_ms; buf=[iDMRG.DefaultBuffer(1024 * 2^20) for i in 1:2], 
             println(">>> Method: Ground State")
             flush(stdout)
             #saving the Hamiltonian     
-            println(">>> Start Calculation from Random State")
-            flush(stdout)
-            psi0 = initial_state(Nuc, sites_uc, type=type, Np=Np)
+            psi0 = nothing 
             if haskey(para_ms, "initial_state")
                 println(">>> From Input Initial State")
                 flush(stdout)
                 ini_state = para_ms["initial_state"]
                 psi0 = iDMRG.iMPS(MPS(sites_uc, ini_state))
+            else
+                println(">>> Start Calculation from Random State")
+                flush(stdout)
+                psi0 = initial_state(Nuc, sites_uc, type=type, Np=Np)
             end
         elseif method == "adiabatic"
             println(">>> Method: Adiabatic Evolution")
