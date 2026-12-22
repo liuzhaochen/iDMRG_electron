@@ -1,5 +1,5 @@
 #
-struct LatticeHoppingBond{T<:Number}
+struct Bond{T<:Number}
     #hopping, from s2 to s1
     s1::Int
     s2::Int
@@ -8,12 +8,15 @@ struct LatticeHoppingBond{T<:Number}
     spin::Int
     t::T
 end
+struct Ham{T<:Number}
+    terms::Vector{Bond{T}}
+    op::String
+end
+
 function latticeToIndex(s::Int, i::Int, j::Int, Nx::Int, Ny::Int, N_sub::Int)
     return N_sub * (Nx * (j - 1) + (i - 1)) + s
 end
-# const myLattice = Vector{LatticeHoppingBond}
-
-function LatticeConstruct(Nx::Int, Ny::Int, hop_intra, hop_inter; N_sub=1, group=nothing, yperiodic=true, theta=0, spin_theta=0)
+function LatticeConstruct(Nx::Int, Ny::Int, hop_intra, hop_inter; op="Hop" , N_sub=1, group=nothing, yperiodic=true, theta=0, spin_theta=0)
     #first loop inside group member
     #then y axis
     #then next group member
@@ -25,8 +28,7 @@ function LatticeConstruct(Nx::Int, Ny::Int, hop_intra, hop_inter; N_sub=1, group
     if (theta==0 || theta == pi) && (spin_theta == pi || spin_theta==0)
         T = Float64
     end
-    @show T
-    latt = LatticeHoppingBond{T}[]
+    latt = Bond{T}[]
     #first, we generate a natural index to mps index map for sites
     id_map = zeros(Int, Nx * Ny * N_sub)
     mps_id = 0
@@ -54,9 +56,9 @@ function LatticeConstruct(Nx::Int, Ny::Int, hop_intra, hop_inter; N_sub=1, group
             id_s2 = MPS_id(s2, i, j)
             #add bond
             #spin up
-            push!(latt, LatticeHoppingBond{T}(id_s2, id_s1, na_id_s2, na_id_s1, 1, t))
+            push!(latt, Bond{T}(id_s2, id_s1, na_id_s2, na_id_s1, 1, t))
             #spin down
-            push!(latt, LatticeHoppingBond{T}(id_s2, id_s1, na_id_s2, na_id_s1, 2, t))
+            push!(latt, Bond{T}(id_s2, id_s1, na_id_s2, na_id_s1, 2, t))
         end
         #for inter unit cell hopping
         for (s2, s1, dx, dy, t) in hop_inter
@@ -90,13 +92,13 @@ function LatticeConstruct(Nx::Int, Ny::Int, hop_intra, hop_inter; N_sub=1, group
             end
             na_id_s2 = lattice_id(s2, i_new, j_new)
             id_s2 = MPS_id(s2, i_new, j_new)
-            push!(latt, LatticeHoppingBond{T}(id_s2, id_s1, na_id_s2, na_id_s1, 1, t * phase * spin_phase))
-            push!(latt, LatticeHoppingBond{T}(id_s2, id_s1, na_id_s2, na_id_s1, 2, t * phase * conj(spin_phase)))
+            push!(latt, Bond{T}(id_s2, id_s1, na_id_s2, na_id_s1, 1, t * phase * spin_phase))
+            push!(latt, Bond{T}(id_s2, id_s1, na_id_s2, na_id_s1, 2, t * phase * conj(spin_phase)))
         end
     end
     #now sort the latt based the s1 index
     sort!(latt, by=x -> x.s1)
-    return latt, id_map
+    return Ham{T}(latt, op), id_map
 end
 function latticeShift(i::Int, N::Int)
     if i > N

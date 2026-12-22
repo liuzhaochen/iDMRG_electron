@@ -8,7 +8,7 @@ using HDF5
 using TOML
 using StatsBase
 include("lattice.jl")
-# include("Hubbard.jl")
+include("ham.jl")
 # include("observable.jl")
 include("measure.jl")
 include("io.jl")
@@ -24,30 +24,7 @@ function make_toml(obj)
         return nothing
     end
 end
-function make_mpo(U, N::Int, lattice::Vector{LatticeHoppingBond{T}}; sites=nothing) where {T<:Number}
-    if isnothing(sites)
-        sites = siteinds("Electron", N, conserve_qns=true)
-    end
-    os = OpSum()
-    for n in 1:N
-        os += U, "Nupdn", n
-    end
-    for b in lattice
-        if b.spin == 1
-            os += b.t, "Cdagup", b.s1, "Cup", b.s2
-            t_dag = conj(b.t)
-            os += t_dag, "Cdagup", b.s2, "Cup", b.s1
 
-        end
-        if b.spin == 2
-            os += b.t, "Cdagdn", b.s1, "Cdn", b.s2
-            t_dag = conj(b.t)
-            os += t_dag, "Cdagdn", b.s2, "Cdn", b.s1
-        end
-    end
-    H = MPO(T, os, sites)
-    return H, sites
-end
 function initial_state(N::Int, sites; type="real", Np=0)
     state = [isodd(n) ? "Up" : "Dn" for n in 1:N]
     if Np != 0 && 2Np != N
@@ -78,83 +55,57 @@ function load_from_file(filename)
 end
 function dmrg_run(para_ms; buf=[iDMRG.DefaultBuffer(1024 * 2^20) for i in 1:2], kwargs...)
     #system size
+    ##################################################
     Nx = para_ms["Nx"]
     Ny = para_ms["Ny"]
     N_sub = para_ms["N_sub"]
     #number of sites within a unitcell
-    U = para_ms["U"]
     Nuc = para_ms["Nuc"]
     ham_uc = para_ms["ham_uc"]
     lattice = para_ms["lattice"]
     site_start = para_ms["site_ini"]
+    ################################################
     #simulation information
     nsteps = para_ms["nsteps"]
     nstep_max = get(para_ms, "nstep_max", length(nsteps))
     nsweeps = para_ms["nsweeps"]
     maxdims = para_ms["maxdims"]
     cutoff = para_ms["cutoff"]
+    #nsite = 1 for single-site DMRG
     nsite = get(para_ms, "nsite", 1)
 
     #saving
     filename = para_ms["filename"]
     saving_time = get(para_ms, "saving_time", 10 / 60)
     max_time = get(para_ms, "max_time", 8) #8 hours
-
-    method = get(para_ms, "method", "ground")
     maxdim_disk = get(para_ms, "maxdim_disk", 4000)
-    type = get(para_ms, "data_type", "real")
-    pinning_field = get(para_ms, "pinning_field", nothing)
     solver = get(para_ms, "solver", "idmrg")
+    method = get(para_ms, "method", "ground")
     #lattice structure
     #x-direction number of sites
     Nx_sites = get(para_ms, "Nx_sites", N_sub * Nx)
-    #total number of sites
+    #total number of sites (the initial iDMRG system size)
     N = get(para_ms, "N_lattice", Nx_sites * Ny)
     #hole doping
     Np = get(para_ms, "Nup", 0)
-    @printf "Np%i Nuc %i N %i Nx: %i Ny: %i U: %.3f\n" Np Nuc N Nx Ny U
+    @printf "Np%i Nuc %i N %i Nx: %i Ny: %i\n" Np Nuc N Nx Ny
     @printf "Nx_sites %i\n" Nx_sites
 
     sites_uc = siteinds("Electron", Nuc, conserve_qns=true)
     sites = siteinds("Electron", N, conserve_qns=true)
+    psi0 = load_mps(filename, para_ms, sites_uc, sites)
 
-    if isfile(filename)
-        println(">>> Continuing from saved state: $filename")
-        flush(stdout)
-        psi0 = load_from_file(filename)
-    else
-        if method == "ground"
-            println(">>> Method: Ground State")
-            flush(stdout)
-            #saving the Hamiltonian     
-            psi0 = nothing 
-            if haskey(para_ms, "initial_state")
-                println(">>> From Input Initial State")
-                flush(stdout)
-                ini_state = para_ms["initial_state"]
-                psi0 = iDMRG.iMPS(MPS(sites_uc, ini_state))
-            else
-                println(">>> Start Calculation from Random State")
-                flush(stdout)
-                psi0 = initial_state(Nuc, sites_uc, type=type, Np=Np)
-            end
-        elseif method == "adiabatic"
-            println(">>> Method: Adiabatic Evolution")
-            filename_ada = para_ms["filename_adiabatic"]
-            println(">>> Perform Calculation from previous state: $filename_ada")
-            flush(stdout)
-            lattice = para_ms["lattice"]
-            psi0 = load_from_file(filename_ada)
-        end
-    end
+
     sites_uc = iDMRG.isiteinds(psi0.psi)
-    H, _ = make_mpo(U, N, lattice; sites=sites)
+    H, _ = make_mpo(N, lattice; sites=sites)
     #change MPO into infinite MPO
     h0 = iDMRG.initializeHam(H, Nuc, sites_uc; ham_uc, site_start)
     infMPO = iDMRG.iMPO(H, h0, Nuc, site=nsite)
     @show flux(psi0.psi)
     @show promote_itensor_eltype(psi0.psi)
     flush(stdout)
+
+
     obser = dmrg_save(filename, saving_time, max_time)
     iobser = idmrg_save(filename, saving_time, max_time)
     Solver = iDMRG.idmrg
@@ -165,7 +116,6 @@ function dmrg_run(para_ms; buf=[iDMRG.DefaultBuffer(1024 * 2^20) for i in 1:2], 
     end
     ipsi = Solver(psi0, infMPO; nsteps, nstep_max, nsweeps, maxdims, cutoff, observer=iobser, obs=obser,
         write_when_maxdim_exceeds=maxdim_disk, buf, kwargs...)
-
     saving_imps(filename, ipsi)
     return nothing
 end
@@ -182,7 +132,7 @@ function local_mea(para_ms, Nx_sites::Int; mea_corr=true, Nring=0, Nuc=0, nval=1
     result_name = dirname(re_name) * "/local_" * basename(re_name)
     data = h5open(filename, "r")
     eng = read(data, "energy")[end] #conserved energy
-    close(data)    
+    close(data)
     ipsi = load_from_file(filename)
     psi = ipsi.psi
     S0 = ipsi.S0
@@ -192,7 +142,7 @@ function local_mea(para_ms, Nx_sites::Int; mea_corr=true, Nring=0, Nuc=0, nval=1
     h5open(result_name, met) do file
         sw_time = @elapsed begin
             file["Energy"] = eng
-            Nup, Ndn, docc = expect_local_density(psi, Nx_sites, Ny)
+            Nup, Ndn, docc = expect_local_density(psi)
             file["Nup"] = Nup
             file["Ndn"] = Ndn
             file["Docc"] = docc

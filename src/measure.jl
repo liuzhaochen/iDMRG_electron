@@ -1,5 +1,5 @@
 #
-function expect_local_density(psi::MPS, Nx::Int, Ny::Int)
+function expect_local_density(psi::MPS)
     #Nsite: real space site
     #Ny: cylinder width or number of ky
     #n_i = c^d_ic_i = 1/Ny \sum_{k1,k2} e^{-ir_i*(k1-k2)} c^d_k1 c_k2

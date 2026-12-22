@@ -1,4 +1,39 @@
-
+function load_mps(filename, para_ms, sites_uc, sites)
+    psi0 = nothing
+    type = get(para_ms, "data_type", "real")
+    method = get(para_ms, "method", "ground")
+    Nuc = para_ms["Nuc"]
+    Np = get(para_ms, "Nup", 0)
+    if isfile(filename)
+        println(">>> Continuing from saved state: $filename")
+        flush(stdout)
+        psi0 = load_from_file(filename)
+    else
+        if method == "ground"
+            println(">>> Method: Ground State")
+            flush(stdout)
+            #saving the Hamiltonian
+            psi0 = nothing
+            if haskey(para_ms, "initial_state")
+                println(">>> From Input Initial State")
+                flush(stdout)
+                ini_state = para_ms["initial_state"]
+                psi0 = iDMRG.iMPS(MPS(sites_uc, ini_state))
+            else
+                println(">>> Start Calculation from Random State")
+                flush(stdout)
+                psi0 = initial_state(Nuc, sites_uc, type=type, Np=Np)
+            end
+        elseif method == "adiabatic"
+            println(">>> Method: Adiabatic Evolution")
+            filename_ada = para_ms["filename_adiabatic"]
+            println(">>> Perform Calculation from previous state: $filename_ada")
+            flush(stdout)
+            psi0 = load_from_file(filename_ada)
+        end
+    end
+    return psi0
+end
 mutable struct dmrg_save <: AbstractObserver
     initial_time::Float64
     previous_time::Float64
